@@ -1,6 +1,17 @@
 id,kode_barang,nama_barang,peminjam,tgl_pinjam,tgl_kembali
-1,LAB-001,Mikroskop,Ayu,2026-12-01,2026-12-05
-2,LAB-001,Mikroskop,Bima,2026-12-10,-
-3,LAB-002,Sentrifus,Citra,2026-12-12,-
-4,LAB-003,Neraca Digital,Doni,2026-12-14,2026-12-16
-
+1,OSC-01,Oscilloscope Digital,Budi Santoso,2026-12-01,2026-12-03
+2,MLT-04,Multimeter Fluke,Siti Rahma,2026-12-01,2026-12-02
+3,PWR-02,DC Power Supply,Dewi Lestari,2026-12-02,2026-12-04
+4,SLD-03,Solder Station,Rizky Ramadhan,2026-12-03,2026-12-05
+5,FGN-01,Function Generator,Nur Aisyah,2026-12-04,2026-12-07
+6,OSC-01,Oscilloscope Digital,Fajar Nugroho,2026-12-07,2026-12-09
+7,ARD-05,Arduino Uno Kit,Putri Amelia,2026-12-08,2026-12-15
+8,MLT-04,Multimeter Fluke,Agus Setiawan,2026-12-09,2026-12-10
+9,LCR-01,LCR Meter,Bayu Saputra,2026-12-10,-
+10,PWR-02,DC Power Supply,Intan Permata,2026-12-11,2026-12-14
+11,SLD-03,Solder Station,Hendra Wijaya,2026-12-14,-
+12,FGN-01,Function Generator,Maya Anggraini,2026-12-15,2026-12-17
+13,MLT-04,Multimeter Fluke,Dimas Prasetyo,2026-12-16,-
+14,ARD-05,Arduino Uno Kit,Lina Marlina,2026-12-17,2026-12-21
+15,OSC-01,Oscilloscope Digital,Andi Pratama,2026-12-18,-
+16,PWR-02,DC Power Supply,Yoga Firmansyah,2026-12-21,-
