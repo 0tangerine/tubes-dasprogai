@@ -25,31 +25,6 @@ void trimNewline(char *str) {
     }
 }
 
-// Membuat file CSV beserta data awal jika file belum tersedia.
-void buatFileContohJikaBelumAda(const char *filename) {
-    // Membuka file dalam mode baca untuk memeriksa keberadaannya.
-    FILE *fp = fopen(filename, "r");
-    if (fp != NULL) {
-        fclose(fp); // Menutup file karena hanya digunakan untuk pemeriksaan.
-        return;
-    }
-
-    // Membuka file dalam mode tulis jika file belum ada.
-    fp = fopen(filename, "w");
-    if (fp == NULL) {
-        perror("Gagal membuat file CSV awal");
-        return;
-    }
-
-    // Menulis header dan beberapa data contoh ke file CSV.
-    fprintf(fp, "id,kode_barang,nama_barang,peminjam,tgl_pinjam,tgl_kembali\n");
-    fprintf(fp, "1,OSC-01,Oscilloscope Digital,Budi Santoso,2026-12-10,2026-12-12\n");
-    fprintf(fp, "2,MLT-04,Multimeter Fluke,Siti Rahma,2026-12-15,-\n");
-    fprintf(fp, "3,OSC-01,Oscilloscope Digital,Andi Pratama,2026-12-18,-\n");
-    fprintf(fp, "4,PWR-02,DC Power Supply,Dewi Lestari,2026-12-11,2026-12-14\n");
-    fclose(fp); // Menutup file setelah proses penulisan selesai.
-}
-
 // Membaca data baris per baris dari CSV lalu menyimpannya ke array struktur.
 int bacaCSV(const char *filename, Peminjaman data[], int maxData) {
     FILE *fp = fopen(filename, "r"); // Membuka CSV dalam mode baca.
@@ -268,7 +243,6 @@ int main(void) {
     int pilihan;
 
     // Menyiapkan file awal lalu memuat seluruh data CSV ke memori.
-    buatFileContohJikaBelumAda(FILE_CSV);
     jumlahData = bacaCSV(FILE_CSV, data, MAX_DATA);
 
     do { // Mengulang menu sampai pengguna memilih keluar (0).
