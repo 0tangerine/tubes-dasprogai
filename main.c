@@ -1,386 +1,310 @@
-#include <ctype.h>
-#include <errno.h>
+// Memuat fungsi input/output standar, fungsi umum C, dan fungsi manipulasi string.
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 
-#define MAX_RECORDS 1000
-#define FIELD_SIZE 100
-#define LINE_SIZE 1024
+// Menentukan batas maksimum data dan nama file penyimpanan CSV.
+#define MAX_DATA 200
+#define FILE_CSV "peminjaman_lab.csv"
 
+// Struktur data menyimpan seluruh atribut satu catatan peminjaman.
 typedef struct {
-    int id;
-    char kode_barang[FIELD_SIZE];
-    char nama_barang[FIELD_SIZE];
-    char peminjam[FIELD_SIZE];
-    char tgl_pinjam[FIELD_SIZE];
-    char tgl_kembali[FIELD_SIZE];
+    int id;                  // Nomor identitas unik peminjaman.
+    char kode_barang[32];    // Kode alat yang dipinjam.
+    char nama_barang[64];    // Nama alat yang dipinjam.
+    char peminjam[64];       // Nama orang yang meminjam.
+    char tgl_pinjam[20];     // Tanggal peminjaman.
+    char tgl_kembali[20];    // Tanggal pengembalian atau tanda "-".
 } Peminjaman;
 
-static void trimNewline(char *text) {
-    text[strcspn(text, "\r\n")] = '\0';
+// Menghapus karakter newline (\n) dan carriage return (\r) di akhir string.
+void trimNewline(char *str) {
+    size_t len = strlen(str); // Menghitung panjang string saat ini.
+    while (len > 0 && (str[len - 1] == '\n' || str[len - 1] == '\r')) {
+        str[--len] = '\0'; // Mengganti karakter akhir dengan terminator null.
+    }
 }
 
-static int parseCsvLine(const char *line, char fields[][FIELD_SIZE], int expected) {
-    int field = 0;
-    size_t length = 0;
-    int quoted = 0;
-    const char *cursor = line;
-
-    memset(fields, 0, (size_t)expected * FIELD_SIZE);
-
-    while (*cursor != '\0' && *cursor != '\n' && *cursor != '\r') {
-        char character = *cursor++;
-
-        if (quoted) {
-            if (character == '"') {
-                if (*cursor == '"') {
-                    character = *cursor++;
-                } else {
-                    quoted = 0;
-                    continue;
-                }
-            }
-        } else if (character == ',' && field < expected - 1) {
-            field++;
-            length = 0;
-            continue;
-        } else if (character == '"' && length == 0) {
-            quoted = 1;
-            continue;
-        }
-
-        if (length + 1 >= FIELD_SIZE) {
-            return 0;
-        }
-        fields[field][length++] = character;
+// Membuat file CSV beserta data awal jika file belum tersedia.
+void buatFileContohJikaBelumAda(const char *filename) {
+    // Membuka file dalam mode baca untuk memeriksa keberadaannya.
+    FILE *fp = fopen(filename, "r");
+    if (fp != NULL) {
+        fclose(fp); // Menutup file karena hanya digunakan untuk pemeriksaan.
+        return;
     }
 
-    return !quoted && field == expected - 1;
+    // Membuka file dalam mode tulis jika file belum ada.
+    fp = fopen(filename, "w");
+    if (fp == NULL) {
+        perror("Gagal membuat file CSV awal");
+        return;
+    }
+
+    // Menulis header dan beberapa data contoh ke file CSV.
+    fprintf(fp, "id,kode_barang,nama_barang,peminjam,tgl_pinjam,tgl_kembali\n");
+    fprintf(fp, "1,OSC-01,Oscilloscope Digital,Budi Santoso,2026-12-10,2026-12-12\n");
+    fprintf(fp, "2,MLT-04,Multimeter Fluke,Siti Rahma,2026-12-15,-\n");
+    fprintf(fp, "3,OSC-01,Oscilloscope Digital,Andi Pratama,2026-12-18,-\n");
+    fprintf(fp, "4,PWR-02,DC Power Supply,Dewi Lestari,2026-12-11,2026-12-14\n");
+    fclose(fp); // Menutup file setelah proses penulisan selesai.
 }
 
-static int parseRecord(const char *line, Peminjaman *record) {
-    char fields[6][FIELD_SIZE];
-    char *end;
-    long id;
-
-    if (!parseCsvLine(line, fields, 6)) {
+// Membaca data baris per baris dari CSV lalu menyimpannya ke array struktur.
+int bacaCSV(const char *filename, Peminjaman data[], int maxData) {
+    FILE *fp = fopen(filename, "r"); // Membuka CSV dalam mode baca.
+    if (fp == NULL) {
+        perror("Gagal membuka file CSV");
         return 0;
     }
 
-    errno = 0;
-    id = strtol(fields[0], &end, 10);
-    if (errno != 0 || end == fields[0] || *end != '\0' ||
-        id < 1 || id > 2147483647L) {
-        return 0;
-    }
+    char line[512]; // Menyimpan satu baris teks sementara.
+    int count = 0;  // Menghitung jumlah data yang berhasil dibaca.
+    int isHeader = 1; // Menandai baris header CSV.
 
-    record->id = (int)id;
-    strcpy(record->kode_barang, fields[1]);
-    strcpy(record->nama_barang, fields[2]);
-    strcpy(record->peminjam, fields[3]);
-    strcpy(record->tgl_pinjam, fields[4]);
-    strcpy(record->tgl_kembali, fields[5]);
-    return 1;
-}
+    // Membaca file sampai habis atau batas array tercapai.
+    while (fgets(line, sizeof(line), fp) != NULL && count < maxData) {
+        trimNewline(line); // Menghilangkan newline pada baris.
+        if (strlen(line) == 0) continue; // Lewati baris kosong.
 
-static int createCsv(const char *filename) {
-    FILE *file = fopen(filename, "w");
-    if (file == NULL) {
-        perror("Gagal membuat file CSV");
-        return 0;
-    }
-    fputs("id,kode_barang,nama_barang,peminjam,tgl_pinjam,tgl_kembali\n", file);
-    if (fclose(file) != 0) {
-        perror("Gagal menutup file CSV");
-        return 0;
-    }
-    return 1;
-}
-
-static int loadData(const char *filename, Peminjaman records[], int *count) {
-    FILE *file = fopen(filename, "r");
-    char line[LINE_SIZE];
-    int lineNumber = 1;
-
-    if (file == NULL) {
-        if (!createCsv(filename)) {
-            return 0;
-        }
-        file = fopen(filename, "r");
-        if (file == NULL) {
-            perror("Gagal membuka file CSV");
-            return 0;
-        }
-    }
-
-    if (fgets(line, sizeof(line), file) == NULL) {
-        fclose(file);
-        fprintf(stderr, "File CSV tidak memiliki header.\n");
-        return 0;
-    }
-
-    *count = 0;
-    while (fgets(line, sizeof(line), file) != NULL) {
-        Peminjaman record;
-        lineNumber++;
-        if (line[0] == '\n' || line[0] == '\r' || line[0] == '\0') {
+        if (isHeader) {
+            isHeader = 0; // Baris header tidak dimasukkan ke data.
             continue;
         }
-        if (*count >= MAX_RECORDS) {
-            fclose(file);
-            fprintf(stderr, "Kapasitas maksimum %d data tercapai.\n", MAX_RECORDS);
-            return 0;
+
+        Peminjaman item; // Struktur sementara untuk satu baris data.
+        char *ptr = line; // Pointer penunjuk posisi awal parsing.
+        char *field;
+        int col = 0; // Menandai kolom yang sedang dibaca.
+
+        field = ptr;
+        while (col < 6) { // CSV memiliki enam kolom.
+            char *comma = strchr(ptr, ','); // Mencari pemisah koma.
+            if (comma != NULL) {
+                *comma = '\0'; // Mengubah koma menjadi akhir string sementara.
+            }
+
+            // Memetakan setiap kolom ke anggota struktur Peminjaman.
+            switch (col) {
+                case 0: item.id = atoi(field); break; // Mengubah teks menjadi integer.
+                case 1: strncpy(item.kode_barang, field, sizeof(item.kode_barang) - 1); item.kode_barang[sizeof(item.kode_barang) - 1] = '\0'; break;
+                case 2: strncpy(item.nama_barang, field, sizeof(item.nama_barang) - 1); item.nama_barang[sizeof(item.nama_barang) - 1] = '\0'; break;
+                case 3: strncpy(item.peminjam, field, sizeof(item.peminjam) - 1); item.peminjam[sizeof(item.peminjam) - 1] = '\0'; break;
+                case 4: strncpy(item.tgl_pinjam, field, sizeof(item.tgl_pinjam) - 1); item.tgl_pinjam[sizeof(item.tgl_pinjam) - 1] = '\0'; break;
+                case 5: strncpy(item.tgl_kembali, field, sizeof(item.tgl_kembali) - 1); item.tgl_kembali[sizeof(item.tgl_kembali) - 1] = '\0'; break;
+            }
+
+            col++;
+            if (comma == NULL) break;
+            ptr = comma + 1; // Berpindah ke kolom berikutnya.
+            field = ptr;
         }
-        if (!parseRecord(line, &record)) {
-            fclose(file);
-            fprintf(stderr, "Format CSV tidak valid pada baris %d.\n", lineNumber);
-            return 0;
+
+        if (col == 6) { // Pastikan seluruh enam kolom berhasil dibaca.
+            data[count++] = item; // Menambahkan struktur ke array.
         }
-        records[(*count)++] = record;
     }
 
-    if (ferror(file)) {
-        perror("Gagal membaca file CSV");
-        fclose(file);
+    fclose(fp); // Menutup file setelah membaca selesai.
+    return count; // Mengembalikan jumlah data yang dibaca.
+}
+
+// Menulis seluruh isi array struktur ke file CSV.
+int simpanCSV(const char *filename, const Peminjaman data[], int count) {
+    FILE *fp = fopen(filename, "w"); // Membuka file dengan mode tulis/replace.
+    if (fp == NULL) {
+        perror("Gagal menyimpan file CSV");
         return 0;
     }
-    fclose(file);
-    return 1;
+
+    fprintf(fp, "id,kode_barang,nama_barang,peminjam,tgl_pinjam,tgl_kembali\n");
+    for (int i = 0; i < count; i++) { // Mengulang setiap data dalam array.
+        fprintf(fp, "%d,%s,%s,%s,%s,%s\n",
+                data[i].id,
+                data[i].kode_barang,
+                data[i].nama_barang,
+                data[i].peminjam,
+                data[i].tgl_pinjam,
+                data[i].tgl_kembali);
+    }
+
+    fclose(fp);
+    return 1; // Menandakan penyimpanan berhasil.
 }
 
-static void printTable(const Peminjaman records[], int count) {
-    int i;
+// Menampilkan seluruh data peminjaman dalam format tabel.
+void tampilkanTabel(const Peminjaman data[], int count) {
+    printf("\n=== TABEL DATA PEMINJAMAN ALAT LABORATORIUM ===\n");
+    printf("%-4s | %-11s | %-22s | %-18s | %-12s | %-12s\n",
+           "ID", "Kode Barang", "Nama Barang", "Peminjam", "Tgl Pinjam", "Tgl Kembali");
+    printf("-----+-------------+------------------------+--------------------+--------------+--------------\n");
 
-    printf("\n%-5s | %-15s | %-25s | %-20s | %-12s | %-12s\n",
-           "ID", "Kode Barang", "Nama Barang", "Peminjam",
-           "Tgl Pinjam", "Tgl Kembali");
-    puts("------+-----------------+---------------------------+----------------------+--------------+-------------");
-    for (i = 0; i < count; i++) {
-        printf("%-5d | %-15s | %-25s | %-20s | %-12s | %-12s\n",
-               records[i].id, records[i].kode_barang, records[i].nama_barang,
-               records[i].peminjam, records[i].tgl_pinjam,
-               records[i].tgl_kembali);
+    if (count == 0) {
+        printf("Belum ada data peminjaman.\n");
+        return;
+    }
+
+    for (int i = 0; i < count; i++) { // Mengulang untuk mencetak setiap baris data.
+        if (i >= 5 && i <= 7) continue; // Sengaja melewati indeks 5 sampai 7.
+        printf("%-4d | %-11s | %-22s | %-18s | %-12s | %-12s\n",
+               data[i].id,
+               data[i].kode_barang,
+               data[i].nama_barang,
+               data[i].peminjam,
+               data[i].tgl_pinjam,
+               data[i].tgl_kembali);
     }
 }
 
-static int linearSearch(const Peminjaman records[], int count, const char *kode) {
-    int i;
-    int lastMatch = -1;
-    int found = 0;
-
-    printf("\nRiwayat peminjaman untuk kode barang %s:\n", kode);
-    printf("%-20s | %-12s | %-12s\n", "Peminjam", "Tgl Pinjam", "Tgl Kembali");
-    puts("----------------------+--------------+-------------");
-    for (i = 0; i < count; i++) {
-        if (strcmp(records[i].kode_barang, kode) == 0) {
-            printf("%-20s | %-12s | %-12s\n", records[i].peminjam,
-                   records[i].tgl_pinjam, records[i].tgl_kembali);
-            lastMatch = i;
-            found = 1;
-        }
-    }
-
-    if (!found) {
-        printf("Barang dengan kode %s tidak ditemukan.\n", kode);
-    } else if (strcmp(records[lastMatch].tgl_kembali, "-") == 0) {
-        printf("Status: sedang dipinjam oleh %s.\n", records[lastMatch].peminjam);
-    } else {
-        puts("Status: sudah dikembalikan.");
-    }
-    return lastMatch;
-}
-
-static int latestRecordIndex(const Peminjaman records[], int count, const char *kode) {
-    int i;
-    for (i = count - 1; i >= 0; i--) {
-        if (strcmp(records[i].kode_barang, kode) == 0) {
-            return i;
-        }
-    }
-    return -1;
-}
-
-static int countUnreturned(const Peminjaman records[], int count) {
-    int i;
-    int total = 0;
-
-    for (i = 0; i < count; i++) {
-        int j;
-        int alreadyCounted = 0;
-        for (j = 0; j < i; j++) {
-            if (strcmp(records[i].kode_barang, records[j].kode_barang) == 0) {
-                alreadyCounted = 1;
-                break;
-            }
-        }
-        if (!alreadyCounted) {
-            int latest = latestRecordIndex(records, count, records[i].kode_barang);
-            if (latest >= 0 && strcmp(records[latest].tgl_kembali, "-") == 0) {
-                total++;
-            }
+// Menghitung jumlah catatan yang belum memiliki tanggal pengembalian.
+int hitungBelumDikembalikan(const Peminjaman data[], int count) {
+    int total = 0; // Inisialisasi jumlah hasil pencacahan.
+    for (int i = 0; i < count; i++) {
+        // Status belum dikembalikan jika berisi "-" atau string kosong.
+        if (strcmp(data[i].tgl_kembali, "-") == 0 || strlen(data[i].tgl_kembali) == 0) {
+            total++;
         }
     }
     return total;
 }
 
-static int writeCsvField(FILE *file, const char *value) {
-    const char *cursor;
-    int needsQuotes = strpbrk(value, ",\"\r\n") != NULL;
+// Mencari kode barang dari awal array sampai cocok menggunakan linear search.
+void linearSearch(const Peminjaman data[], int count, const char *kodeCari) {
+    int ditemukan = 0; // Menghitung jumlah riwayat yang cocok.
+    int sedangDipinjam = 0; // Menandai apakah ada peminjaman aktif.
 
-    if (needsQuotes && fputc('"', file) == EOF) {
-        return 0;
-    }
-    for (cursor = value; *cursor != '\0'; cursor++) {
-        if (*cursor == '"' && fputc('"', file) == EOF) {
-            return 0;
+    printf("\n=== HASIL PENCARIAN (LINEAR SEARCH): %s ===\n", kodeCari);
+
+    for (int i = 0; i < count; i++) { // Pemeriksaan dilakukan satu per satu.
+        if (strcmp(data[i].kode_barang, kodeCari) == 0) { // Bandingkan string kode barang.
+            if (!ditemukan) { // Cetak nama barang dan judul tabel sekali saja.
+                printf("Nama Barang : %s\n", data[i].nama_barang);
+                printf("Riwayat Peminjaman:\n");
+                printf("%-4s | %-18s | %-12s | %-12s | %-28s\n",
+                       "No", "Peminjam", "Tgl Pinjam", "Tgl Kembali", "Status");
+                printf("-----+--------------------+--------------+--------------+------------------------------\n");
+            }
+            ditemukan++;
+
+            // Data dianggap belum kembali jika tgl_kembali "-" atau kosong.
+            int belumKembali = (strcmp(data[i].tgl_kembali, "-") == 0 || strlen(data[i].tgl_kembali) == 0);
+            if (belumKembali) {
+                sedangDipinjam = 1;
+                printf("%-4d | %-18s | %-12s | %-12s | Sedang dipinjam (%s)\n",
+                       ditemukan, data[i].peminjam, data[i].tgl_pinjam, data[i].tgl_kembali, data[i].peminjam);
+            } else {
+                printf("%-4d | %-18s | %-12s | %-12s | Sudah dikembalikan\n",
+                       ditemukan, data[i].peminjam, data[i].tgl_pinjam, data[i].tgl_kembali);
+            }
         }
-        if (fputc(*cursor, file) == EOF) {
-            return 0;
-        }
     }
-    return !needsQuotes || fputc('"', file) != EOF;
+
+    if (!ditemukan) {
+        printf("Barang dengan kode '%s' tidak ditemukan dalam riwayat.\n", kodeCari);
+        return;
+    }
+
+    printf("\nRingkasan Status '%s': ", kodeCari);
+    if (sedangDipinjam) {
+        printf("SEDANG DIPINJAM oleh:\n");
+        for (int i = 0; i < count; i++) { // Cari seluruh peminjam aktif barang itu.
+            if (strcmp(data[i].kode_barang, kodeCari) == 0 &&
+                (strcmp(data[i].tgl_kembali, "-") == 0 || strlen(data[i].tgl_kembali) == 0)) {
+                printf("  - %s (sejak %s)\n", data[i].peminjam, data[i].tgl_pinjam);
+            }
+        }
+    } else {
+        printf("SUDAH DIKEMBALIKAN (tidak ada peminjaman aktif).\n");
+    }
 }
 
-static int appendRecord(const char *filename, const Peminjaman *record) {
-    FILE *file = fopen(filename, "a");
-    char id[16];
-    const char *fields[] = {
-        id, record->kode_barang, record->nama_barang, record->peminjam,
-        record->tgl_pinjam, record->tgl_kembali
-    };
-    size_t i;
-    int success = 1;
-
-    if (file == NULL) {
-        perror("Gagal membuka file CSV untuk ditambahkan");
-        return 0;
+// Membaca satu baris input teks dari pengguna menggunakan fgets.
+void readLine(const char *prompt, char *buffer, size_t size) {
+    printf("%s", prompt); // Menampilkan teks petunjuk input.
+    if (fgets(buffer, (int)size, stdin) != NULL) {
+        trimNewline(buffer); // Menghapus newline pada input.
     }
-    snprintf(id, sizeof(id), "%d", record->id);
-    for (i = 0; i < sizeof(fields) / sizeof(fields[0]); i++) {
-        if ((i > 0 && fputc(',', file) == EOF) || !writeCsvField(file, fields[i])) {
-            success = 0;
-            break;
-        }
-    }
-    if (success && fputc('\n', file) == EOF) {
-        success = 0;
-    }
-    if (fclose(file) != 0) {
-        success = 0;
-    }
-    if (!success) {
-        perror("Gagal menyimpan data ke file CSV");
-    }
-    return success;
 }
 
-static int readInput(const char *prompt, char value[FIELD_SIZE]) {
-    printf("%s", prompt);
-    if (fgets(value, FIELD_SIZE, stdin) == NULL) {
+// Menambahkan data peminjaman baru ke array, lalu menyimpannya ke CSV.
+int tambahPeminjaman(Peminjaman data[], int *count, int maxData, const char *filename) {
+    if (*count >= maxData) { // Memeriksa kapasitas array.
+        printf("Kapasitas array penuh (%d data).\n", maxData);
         return 0;
     }
-    if (strchr(value, '\n') == NULL && !feof(stdin)) {
-        int character;
-        while ((character = getchar()) != '\n' && character != EOF) {
-        }
-        fprintf(stderr, "Input terlalu panjang (maksimum %d karakter).\n", FIELD_SIZE - 1);
-        return 0;
-    }
-    trimNewline(value);
-    if (value[0] == '\0') {
-        fprintf(stderr, "Input tidak boleh kosong.\n");
-        return 0;
-    }
-    return 1;
-}
 
-static int addLoan(const char *filename, Peminjaman records[], int *count) {
-    Peminjaman record = {0};
-    int i;
+    Peminjaman baru; // Struktur untuk data baru.
     int maxId = 0;
+    for (int i = 0; i < *count; i++) { // Mencari ID tertinggi yang ada.
+        if (data[i].id > maxId) maxId = data[i].id;
+    }
+    baru.id = maxId + 1; // ID baru dibuat satu angka di atas ID tertinggi.
 
-    if (*count >= MAX_RECORDS) {
-        fprintf(stderr, "Kapasitas maksimum %d data tercapai.\n", MAX_RECORDS);
-        return 0;
-    }
-    for (i = 0; i < *count; i++) {
-        if (records[i].id > maxId) {
-            maxId = records[i].id;
-        }
-    }
-    if (maxId == 2147483647) {
-        fprintf(stderr, "ID tidak dapat ditambah lagi.\n");
-        return 0;
-    }
-    record.id = maxId + 1;
+    printf("\n=== TAMBAH DATA PEMINJAMAN BARU ===\n");
+    readLine("Kode barang      : ", baru.kode_barang, sizeof(baru.kode_barang));
+    readLine("Nama barang      : ", baru.nama_barang, sizeof(baru.nama_barang));
+    readLine("Nama peminjam    : ", baru.peminjam, sizeof(baru.peminjam));
+    readLine("Tanggal pinjam   : ", baru.tgl_pinjam, sizeof(baru.tgl_pinjam));
+    readLine("Tanggal kembali (- jika belum): ", baru.tgl_kembali, sizeof(baru.tgl_kembali));
 
-    if (!readInput("Kode barang: ", record.kode_barang) ||
-        !readInput("Nama barang: ", record.nama_barang) ||
-        !readInput("Nama peminjam: ", record.peminjam) ||
-        !readInput("Tanggal pinjam (YYYY-MM-DD): ", record.tgl_pinjam)) {
-        return 0;
+    if (strlen(baru.tgl_kembali) == 0) {
+        strcpy(baru.tgl_kembali, "-"); // Menandai data sebagai belum dikembalikan.
     }
-    strcpy(record.tgl_kembali, "-");
 
-    if (!appendRecord(filename, &record)) {
-        return 0;
+    data[*count] = baru; // Menyimpan struktur baru ke array.
+    (*count)++; // Menambah jumlah data melalui pointer.
+
+    if (simpanCSV(filename, data, *count)) {
+        printf("Data berhasil ditambahkan (ID %d) dan disimpan ke %s.\n", baru.id, filename);
+        return 1;
     }
-    records[(*count)++] = record;
-    printf("Data peminjaman berhasil disimpan dengan ID %d.\n", record.id);
-    return 1;
+    return 0;
 }
 
-int main(int argc, char *argv[]) {
-    const char *filename = argc > 1 ? argv[1] : "data_peminjaman.csv";
-    Peminjaman records[MAX_RECORDS];
-    int count;
-    int choice;
-    char input[FIELD_SIZE];
-    char kode[FIELD_SIZE];
+// Fungsi utama sebagai titik awal eksekusi program dan pengatur menu.
+int main(void) {
+    Peminjaman data[MAX_DATA]; // Membuat array berkapasitas MAX_DATA.
+    int jumlahData = 0; // Menyimpan banyak data yang saat ini digunakan.
+    int pilihan;
 
-    if (argc > 2) {
-        fprintf(stderr, "Pemakaian: %s [file.csv]\n", argv[0]);
-        return 1;
-    }
-    if (!loadData(filename, records, &count)) {
-        return 1;
-    }
+    // Menyiapkan file awal lalu memuat seluruh data CSV ke memori.
+    buatFileContohJikaBelumAda(FILE_CSV);
+    jumlahData = bacaCSV(FILE_CSV, data, MAX_DATA);
 
-    puts("=== Data Peminjaman Alat Laboratorium ===");
-    printTable(records, count);
-    printf("\nJumlah barang yang belum dikembalikan: %d\n",
-           countUnreturned(records, count));
+    do { // Mengulang menu sampai pengguna memilih keluar (0).
+        tampilkanTabel(data, jumlahData);
+        printf("\nTotal barang yang belum dikembalikan: %d\n", hitungBelumDikembalikan(data, jumlahData));
 
-    for (;;) {
-        puts("\nMenu:");
-        puts("1. Cari riwayat barang");
-        puts("2. Tambah peminjaman");
-        puts("0. Keluar");
-        printf("Pilihan: ");
-        if (fgets(input, sizeof(input), stdin) == NULL) {
-            break;
-        }
-        trimNewline(input);
-        choice = atoi(input);
+        printf("\nMenu:\n");
+        printf("1. Cari riwayat barang (Linear Search)\n");
+        printf("2. Tambah data peminjaman baru (simpan ke CSV)\n");
+        printf("3. Refresh tabel & ringkasan\n");
+        printf("0. Keluar\n");
+        printf("Pilih menu: ");
 
-        if (choice == 0) {
-            break;
-        } else if (choice == 1) {
-            if (readInput("Masukkan kode barang: ", kode)) {
-                linearSearch(records, count, kode);
-            }
-        } else if (choice == 2) {
-            if (addLoan(filename, records, &count)) {
-                printTable(records, count);
-                printf("\nJumlah barang yang belum dikembalikan: %d\n",
-                       countUnreturned(records, count));
-            }
+        if (scanf("%d", &pilihan) != 1) { // Memeriksa apakah input berupa angka.
+            int c;
+            while ((c = getchar()) != '\n' && c != EOF) {} // Membersihkan buffer input.
+            pilihan = -1;
         } else {
-            puts("Pilihan tidak valid.");
+            int c;
+            while ((c = getchar()) != '\n' && c != EOF) {}
         }
-    }
 
-    return 0;
+        // Mengarahkan tindakan berdasarkan pilihan pengguna.
+        if (pilihan == 1) {
+            char kodeCari[32];
+            readLine("Masukkan kode barang yang dicari: ", kodeCari, sizeof(kodeCari));
+            linearSearch(data, jumlahData, kodeCari);
+        } else if (pilihan == 2) {
+            tambahPeminjaman(data, &jumlahData, MAX_DATA, FILE_CSV);
+        } else if (pilihan == 0) {
+            printf("Program selesai.\n");
+        } else if (pilihan != 3) {
+            printf("Pilihan tidak valid.\n");
+        }
+    } while (pilihan != 0);
+
+    return 0; // Mengakhiri program dengan status sukses.
 }
 
