@@ -1,0 +1,6 @@
+id,kode_barang,nama_barang,peminjam,tgl_pinjam,tgl_kembali
+1,LAB-001,Mikroskop,Ayu,2026-12-01,2026-12-05
+2,LAB-001,Mikroskop,Bima,2026-12-10,-
+3,LAB-002,Sentrifus,Citra,2026-12-12,-
+4,LAB-003,Neraca Digital,Doni,2026-12-14,2026-12-16
+
